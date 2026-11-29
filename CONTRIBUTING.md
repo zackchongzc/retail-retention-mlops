@@ -91,6 +91,7 @@ docker compose restart grafana                # after editing a dashboard or pro
 docker compose --profile monitoring up grafana-db-init   # re-run the read-only login's grants
 docker compose run --rm app python -m src.main --stage monitor   # refresh the tables the dashboards read
 docker compose run --rm app python -m src.demo_traffic --api-url http://api:8000 --minutes 5   # synthetic demo traffic
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d proxy   # the public site (name the proxy; see deploy/README.md)
 ```
 
 The `app` image is the runtime image: runtime libraries only, no tests or dev tools, and it runs as a non-root user. The tests and dev tools live in the `quality` image. The `app` image holds a copy of the code from when it was built, so rebuild it (`docker compose build app`) after changing code, or the pipeline runs the old version.
@@ -99,12 +100,12 @@ The `app` image is the runtime image: runtime libraries only, no tests or dev to
 
 - `pyproject.toml` lists only direct dependencies. The exact versions, with hashes, are in `requirements.lock` (runtime) and `requirements-dev.lock` (runtime plus pytest, ruff and mypy). The images and CI install from these with `--require-hashes`, and a test checks that the installed libraries match.
 - After changing `pyproject.toml`, regenerate both lock files with the command at the top of each file, then rebuild the images. Add `-c` with the output of `pip freeze` to keep today's versions instead of taking the newest allowed ones; then run the gate, because a library upgrade can change model results.
-- Dependabot (`.github/dependabot.yml`) proposes updates to GitHub Actions, Docker base images and the images in `docker-compose.yml`. It never touches the Python libraries (regenerate those as above), a major version of the stateful services, or the Python of the images. Review its pull requests like any other: CI must pass first. When you add an image, a test fails until the image has a decision in the Dependabot file.
+- Dependabot (`.github/dependabot.yml`) proposes updates to GitHub Actions, Docker base images and the images in the compose files. It never touches the Python libraries (regenerate those as above), a major version of the stateful services, or the Python of the images. Review its pull requests like any other: CI must pass first. When you add an image, a test fails until the image has a decision in the Dependabot file.
 - Training runs are tagged with where they came from: the git commit, a checksum of the Excel file, of the transform SQL and of the lock file, and the library versions. The image has no `.git` folder, so pass the commit when building: `GIT_SHA=$(git rev-parse HEAD) docker compose build`. Without it the tag says `unknown`.
 
 ### Continuous integration
 
-`.github/workflows/ci.yml` has six jobs. `quality`, `dashboard` and `airflow-dags` run on every push and pull request and are the required checks. `full-training`, `regression` and `fresh-machine` run after a merge to `main` and by hand; they cannot be required checks, so a red run on `main` is fixed with a new pull request. All six also run every Monday on a schedule, as a reproducibility check of what is not pinned (Docker images, the runner image, the actions). To try the jobs without waiting, use Actions > CI > Run workflow.
+`.github/workflows/ci.yml` has six jobs. `quality`, `dashboard` and `airflow-dags` run on every push and pull request and are the required checks. `quality` also checks the production compose file with the real Compose (`bash deploy/check_compose.sh`, which you can run yourself). `full-training`, `regression` and `fresh-machine` run after a merge to `main` and by hand; they cannot be required checks, so a red run on `main` is fixed with a new pull request. All six also run every Monday on a schedule, as a reproducibility check of what is not pinned (Docker images, the runner image, the actions). To try the jobs without waiting, use Actions > CI > Run workflow.
 
 ### Fast and full training tests
 

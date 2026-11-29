@@ -101,8 +101,8 @@ updates:
       - dependency-name: "python"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
-  # The images docker-compose.yml starts without building them: Postgres, Redis, Prometheus and
-  # Grafana. Minor and patch updates only, except Redis (patches only); see the top of this file.
+  # The images docker-compose.yml and docker-compose.prod.yml start without building them: Postgres,
+  # Redis, Prometheus, Grafana and the Traefik proxy. Minor and patch updates only, except Redis (patches only); see the top of this file.
   - package-ecosystem: "docker-compose"
     directory: "/"
     schedule:
@@ -121,4 +121,6 @@ updates:
       - dependency-name: "prom/prometheus"
         update-types: ["version-update:semver-major"]
       - dependency-name: "grafana/grafana-oss"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "traefik"
         update-types: ["version-update:semver-major"]

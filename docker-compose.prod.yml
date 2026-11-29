@@ -1,0 +1,82 @@
+# Production settings, laid over docker-compose.yml. Start the public site with:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d proxy
+#
+# Name the proxy: it starts what it needs (the API, the dashboard, Postgres and MLflow) and nothing
+# else. Do NOT use `--profile app up`: that profile also holds the one-shot pipeline and test
+# runners, which would start and run too.
+#
+# What this changes, and why:
+#   * a reverse proxy (Traefik) is the only service that publishes ports (80 and 443). Postgres,
+#     MLflow, the API and the dashboard are reachable only through it, or from inside the machine.
+#   * the keys are required: there is no open API here. Compose refuses to start the API or the
+#     dashboard while API_KEY or API_ADMIN_KEY is empty, instead of starting it open by accident.
+#   * the dashboard does not offer visitors the "Reload models" button.
+# The proxy's routes, limits and headers are in deploy/traefik/. Monitoring and Airflow are not
+# started by this command; they stay on the machine they run on and are never exposed.
+# Setup of the machine itself: deploy/README.md.
+
+services:
+  proxy:
+    image: traefik:v3.7.19
+    container_name: retail-proxy
+    profiles: ["app"]
+    depends_on:
+      api:
+        condition: service_healthy
+      dashboard:
+        condition: service_healthy
+    environment:
+      DOMAIN: "${DOMAIN:?set DOMAIN in .env to the public host name, e.g. yourname.duckdns.org}"
+      TRAEFIK_CERTIFICATESRESOLVERS_LETSENCRYPT_ACME_EMAIL: "${ACME_EMAIL:?set ACME_EMAIL in .env (Let's Encrypt contact address)}"
+    ports:
+      - "${PROXY_HTTP_PORT:-80}:80"
+      - "${PROXY_HTTPS_PORT:-443}:443"
+    volumes:
+      - ./deploy/traefik/traefik.yml:/etc/traefik/traefik.yml:ro
+      - ./deploy/traefik/dynamic.yml:/etc/traefik/dynamic.yml:ro
+      - traefik-acme:/acme
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+  postgres:
+    ports: !reset []
+
+  mlflow:
+    ports: !reset []
+
+  api:
+    ports: !reset []
+    # --root-path: the API is served under /api; --proxy-headers: log the caller's address, not the
+    # proxy's (only the proxy can reach this container, so trusting its headers is safe)
+    command:
+      - uvicorn
+      - src.api:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --root-path
+      - /api
+      - --proxy-headers
+      - --forwarded-allow-ips
+      - "*"
+    environment:
+      API_KEY: "${API_KEY:?set API_KEY in .env: production never runs without it}"
+      API_ADMIN_KEY: "${API_ADMIN_KEY:?set API_ADMIN_KEY in .env: only it can reload the models}"
+
+  dashboard:
+    ports: !reset []
+    environment:
+      API_KEY: "${API_KEY:?set API_KEY in .env: production never runs without it}"
+      DASHBOARD_ALLOW_RELOAD: "0"
+
+volumes:
+  traefik-acme:

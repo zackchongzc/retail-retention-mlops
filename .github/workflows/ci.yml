@@ -105,6 +105,13 @@ jobs:
       - name: Type check (strict)
         run: mypy
 
+      # docker-compose.prod.yml is laid over docker-compose.yml on a server, so the pair is checked
+      # with the real Compose here, not just read as YAML: it must parse, must refuse to start
+      # without its keys (an empty key would be an open API), and only the proxy may publish ports.
+      # Nothing is started and the values are stand-ins (see the script).
+      - name: The production compose file is valid and refuses to start without its keys
+        run: bash deploy/check_compose.sh
+
       # The tests marked `warehouse` need the real dataset loaded into Postgres; the regression job
       # runs them. Everything else runs, including the end-to-end pipeline tests on a synthetic
       # workbook. The 90% branch-coverage minimum from pyproject.toml is enforced. The slowest

@@ -83,6 +83,7 @@ tests/            pytest suite: unit, database, end-to-end pipeline, error-path 
                   model tests a throwaway SQLite MLflow store)
 docs/             the problem statement (definition, assumptions, model acceptance rules) and review material
 .github/          CI workflows and the Dependabot configuration
+deploy/           the proxy's settings and the runbook for putting the project on a server
 data/             source Excel file (UCI Online Retail II, CC BY 4.0, included in the repository)
 pyproject.toml    dependencies plus the lint, format, type-check and coverage configuration
 CONTRIBUTING.md   engineering workflow: definition of done, what the quality gate proves, where tests go
@@ -134,7 +135,7 @@ Code quality (configured in `pyproject.toml`, all run by `docker compose run --r
  - **Tests:** unit tests, database-backed SQL tests on a throwaway Postgres, end-to-end tests of the whole pipeline on a small synthetic workbook, error-path tests, and regression tests on the real data that skip themselves when it is not loaded. Branch coverage has a 90% minimum.
  - **Error handling:** expected failures (a missing file, the database or MLflow unreachable, a stage run before its input exists, failed data quality checks) raise a specific error from `src/errors.py` that says what happened and what to do. The raw load is all-or-nothing.
  - **Reproducibility:** library versions are locked by hash (`requirements.lock`, `requirements-dev.lock`), and every training run records the git commit and checksums of the Excel file, the transform SQL and the lock file, so a model in the registry can be traced to what produced it.
- - **CI** (`.github/workflows/ci.yml`): lint, types, the fast tests, the dashboard tests and the Airflow DAG load must pass before a change can merge to `main`. After a merge the full training tests, a regression run on the real data and a fresh-machine check also run, and all of it runs again every Monday on a schedule.
+ - **CI** (`.github/workflows/ci.yml`): lint, types, the fast tests, a check of the production compose file, the dashboard tests and the Airflow DAG load must pass before a change can merge to `main`. After a merge the full training tests, a regression run on the real data and a fresh-machine check also run, and all of it runs again every Monday on a schedule.
  - **Dependency updates:** Dependabot opens weekly pull requests for GitHub Actions and Docker images. It is kept away from major versions of stateful services (Postgres, Redis, Prometheus, Grafana, Airflow) and from the Python libraries, which are locked on purpose.
  - **Releases:** tagging a green commit on `main` publishes the API and dashboard images to the GitHub Container Registry.
  - **Workflow:** `CONTRIBUTING.md` defines what "done" means for a change.
@@ -165,7 +166,8 @@ Serving and decisions (step 4):
  - **API** (`src/api.py`, FastAPI, docs at `/docs`): health, live and stored scores, features, what-if scoring, the outreach plan and its sensitivity, and a model reload. Inputs are validated and errors say what to do. If the models or tables are not there yet (a new machine, or MLflow not ready at start-up), it answers a clear 503 that says what to run, and it fetches the models by itself once they exist.
  - **Dashboard** (`services/dashboard/`, Streamlit): who to contact, customer lookup, what-if and the assumptions. It talks only to the API and runs in its own small image.
  - **Access control:** with no `API_KEY` in `.env` the API is open, which is fine on your own machine. With one, every route except health, metrics and the docs needs it in the `X-API-Key` header, and only `API_ADMIN_KEY` may reload the models.
- - Not yet: HTTPS and rate limiting (everything is bound to localhost).
+ - **Public deployment** (`docker-compose.prod.yml`, `deploy/`): a Traefik proxy serves the dashboard and the API over HTTPS with rate limits, and it is the only service reachable from outside. Production refuses to start without its keys. Setup is in `deploy/README.md`.
+ - Not yet: a live public deployment (the files have been run only on a laptop).
 
 Orchestration (step 5):
  - **Airflow with the Celery executor and Redis,** started with `docker compose --profile airflow up -d airflow-apiserver airflow-scheduler airflow-dag-processor airflow-worker airflow-triggerer`. The interface is at `http://localhost:8080` (localhost only); log in with `AIRFLOW_ADMIN_USER` and `AIRFLOW_ADMIN_PASSWORD` from `.env`. Stop it with `docker compose --profile airflow stop`.
