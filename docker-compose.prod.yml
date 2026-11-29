@@ -18,7 +18,7 @@
 
 services:
   proxy:
-    image: traefik:v3.7.19
+    image: traefik:v3.8.0
     container_name: retail-proxy
     profiles: ["app"]
     depends_on:
