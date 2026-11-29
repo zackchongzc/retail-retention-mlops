@@ -1,0 +1,82 @@
+# Routes, limits and headers for the public site. The host name comes from DOMAIN in .env: the proxy
+# treats this file as a template and fills in the env lookups below when it reads it (so no curly
+# braces in comments here).
+#
+#   https://DOMAIN/       the dashboard
+#   https://DOMAIN/api/   the API, and only the paths listed below
+#
+# The API is an allowlist, not a blocklist: a route added to the API later is NOT reachable from
+# outside until it is listed here (tests/test_deployment.py checks that the list and the API agree).
+# /api/metrics and /api/models/reload are deliberately absent. Metrics are for Prometheus inside,
+# and reloading the models is for the owner, who runs it on the server.
+
+http:
+  routers:
+    api:
+      rule: >-
+        Host(`{{ env "DOMAIN" }}`) && (
+        Path(`/api/health`) || Path(`/api/docs`) || Path(`/api/docs/oauth2-redirect`) ||
+        Path(`/api/redoc`) || Path(`/api/openapi.json`) || Path(`/api/score`) ||
+        PathPrefix(`/api/customers/`) || PathPrefix(`/api/outreach/`))
+      priority: 100
+      entryPoints: [websecure]
+      middlewares: [security-headers, api-limit, request-size, api-strip-prefix]
+      service: api
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '{{ env "DOMAIN" }}'
+    site:
+      # everything except /api: a path under /api that is not on the allowlist gets a plain 404
+      # here, not the dashboard's page
+      rule: Host(`{{ env "DOMAIN" }}`) && !PathPrefix(`/api`)
+      priority: 1
+      entryPoints: [websecure]
+      middlewares: [security-headers, site-limit]
+      service: dashboard
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '{{ env "DOMAIN" }}'
+
+  middlewares:
+    # the API does not know it lives under /api (it is told with --root-path in the compose file)
+    api-strip-prefix:
+      stripPrefix:
+        prefixes: [/api]
+    # Limits per client address. The API's is the strict one: scoring does real work. The
+    # dashboard's is looser because one page load fetches many small files. Past the burst a client
+    # gets 429 until its rate recovers. These are starting values, not measured limits.
+    api-limit:
+      rateLimit:
+        average: 5
+        period: 1s
+        burst: 10
+    site-limit:
+      rateLimit:
+        average: 30
+        period: 1s
+        burst: 60
+    # no request to the API needs more than a few kilobytes
+    request-size:
+      buffering:
+        maxRequestBodyBytes: 65536
+    security-headers:
+      headers:
+        stsSeconds: 31536000
+        frameDeny: true
+        contentTypeNosniff: true
+        referrerPolicy: no-referrer
+        customResponseHeaders:
+          Server: ""
+          X-Powered-By: ""
+
+  services:
+    api:
+      loadBalancer:
+        servers:
+          - url: http://api:8000
+    dashboard:
+      loadBalancer:
+        servers:
+          - url: http://dashboard:8501

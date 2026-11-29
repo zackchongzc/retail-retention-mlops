@@ -17,7 +17,9 @@ ROOT = config.PROJECT_ROOT
 CONFIG_TEXT = (ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8")
 CONFIG = yaml.safe_load(CONFIG_TEXT)
 UPDATES = CONFIG["updates"]
-COMPOSE = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+COMPOSE_MAIN = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+COMPOSE_PROD = (ROOT / "docker-compose.prod.yml").read_text(encoding="utf-8")
+COMPOSE = COMPOSE_MAIN + COMPOSE_PROD  # every image either file starts
 MAJOR, MINOR = "version-update:semver-major", "version-update:semver-minor"
 SKIPPED_FOLDERS = {".git", ".venv", "node_modules", "docs"}
 
@@ -115,7 +117,7 @@ def test_no_image_compose_starts_can_jump_a_major_version():
     started = {name for name in images if not name.startswith("retail-")}  # built here: not ours
 
     # every image pulled from a registry has a decision; a new one fails here until it has one
-    assert started == {"postgres", "redis", "prom/prometheus", "grafana/grafana-oss"}
+    assert started == {"postgres", "redis", "prom/prometheus", "grafana/grafana-oss", "traefik"}
     ignored = _ignored(compose)
     assert {name for name, kinds in ignored.items() if kinds == {MAJOR}} == started - {"redis"}
     assert MAJOR in ignored["redis"]
@@ -132,7 +134,7 @@ def test_redis_gets_patches_only_because_the_next_minor_changes_its_licence():
 
     assert _ignored(compose)["redis"] == {MAJOR, MINOR}
     # the pin Dependabot must not move, and the reason, are both written where people will look
-    assert "image: redis:7.2" in COMPOSE and "original open-source licence" in COMPOSE
+    assert "image: redis:7.2" in COMPOSE_MAIN and "original open-source licence" in COMPOSE_MAIN
     assert "licence" in CONFIG_TEXT and "7.2" in CONFIG_TEXT
 
 

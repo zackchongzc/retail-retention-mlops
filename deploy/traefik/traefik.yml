@@ -1,0 +1,56 @@
+# The reverse proxy's own settings, read once when it starts (docker-compose.prod.yml).
+# The routes, limits and headers are in dynamic.yml. The proxy is the only service that is reachable
+# from outside: it terminates HTTPS and passes requests on to the dashboard and the API.
+#
+# Not enabled on purpose: the proxy's admin dashboard and API, and the Docker provider (it would need
+# the Docker socket, which lets whoever controls the proxy control the machine). Routes come from a
+# file instead.
+
+global:
+  checkNewVersion: false
+  sendAnonymousUsage: false
+
+api:
+  dashboard: false
+  insecure: false
+
+log:
+  level: INFO
+
+# One line per request. Headers are dropped, so the X-API-Key header is never written to the log.
+accessLog:
+  fields:
+    headers:
+      defaultMode: drop
+
+entryPoints:
+  web:
+    address: ":80"
+    http:
+      redirections:
+        entryPoint:
+          to: websecure
+          scheme: https
+  websecure:
+    address: ":443"
+  # inside the container only (not published): the container's own health check asks it
+  traefik:
+    address: ":8080"
+
+ping:
+  entryPoint: traefik
+
+providers:
+  file:
+    filename: /etc/traefik/dynamic.yml
+    watch: false
+
+# Free certificates from Let's Encrypt, asked for over port 80 and renewed by the proxy itself. The
+# contact address comes from ACME_EMAIL (docker-compose.prod.yml). Certificates are kept in the
+# traefik-acme volume, so a restart does not ask again.
+certificatesResolvers:
+  letsencrypt:
+    acme:
+      storage: /acme/acme.json
+      httpChallenge:
+        entryPoint: web
